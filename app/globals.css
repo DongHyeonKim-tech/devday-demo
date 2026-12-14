@@ -1,26 +1,57 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --paper: #0e0e0c;
+  --ink: #f4f1ea;
+  --muted: #a8a194;
+  --line: rgba(244, 241, 234, 0.14);
+  --accent: #ff5c2a;
+  --night: #171714;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-night: var(--night);
+  --font-sans: var(--font-geist), var(--font-noto-sans), sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  scroll-behavior: smooth;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background:
+    radial-gradient(900px 480px at 100% -10%, rgba(255, 92, 42, 0.18), transparent 60%),
+    radial-gradient(700px 420px at -10% 30%, rgba(244, 241, 234, 0.05), transparent 55%),
+    var(--paper);
+  color: var(--ink);
+  font-family: var(--font-geist), var(--font-noto-sans), "Malgun Gothic", sans-serif;
+}
+
+::selection {
+  background: #ff5c2a;
+  color: #140c08;
+}
+
+a:focus-visible,
+video:focus-visible {
+  outline: 2px solid #ff5c2a;
+  outline-offset: 3px;
+}
+
+.screen {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent 28%),
+    #141412;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
 }
