@@ -10,16 +10,32 @@ type PlayerProps = {
 
 export function PlainPlayer(props: PlayerProps) {
   return (
-    <VideoShell {...props} label="기본 재생" player="plain">
-      {(videoProps) => <video {...videoProps} src={props.src} />}
+    <VideoShell
+      {...props}
+      label="기본 재생"
+      player="plain"
+    >
+      {(videoProps) => (
+        <video
+          {...videoProps}
+          src={props.src}
+        />
+      )}
     </VideoShell>
   );
 }
 
 export function GuardedPlayer(props: PlayerProps) {
   return (
-    <div onContextMenu={blockMenu} data-player="guard">
-      <VideoShell {...props} label="우클릭 방지 재생" player="guard">
+    <div
+      onContextMenu={blockMenu}
+      data-player="guard"
+    >
+      <VideoShell
+        {...props}
+        label="우클릭 방지 재생"
+        player="guard"
+      >
         {(videoProps) => (
           <video
             {...videoProps}
@@ -36,13 +52,13 @@ export function GuardedPlayer(props: PlayerProps) {
 export function BlobPlayer({ src, poster, available }: PlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [phase, setPhase] = useState<"loading" | "ready" | "missing">(
-    available ? "loading" : "missing",
+    available ? "loading" : "missing"
   );
 
   useEffect(() => {
     if (!available) return;
+    if (!videoRef.current) return;
     const video = videoRef.current;
-    if (!video) return;
 
     const controller = new AbortController();
     let objectUrl = "";
@@ -63,7 +79,8 @@ export function BlobPlayer({ src, poster, available }: PlayerProps) {
           // 자동 재생이 막혀도 파일 로드 실패로 보지 않습니다.
         }
       } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (error instanceof DOMException && error.name === "AbortError")
+          return;
         if (!stopped) setPhase("missing");
       }
     }
@@ -78,7 +95,11 @@ export function BlobPlayer({ src, poster, available }: PlayerProps) {
   }, [available, src]);
 
   return (
-    <div className="screen relative" data-player="blob" onContextMenu={blockMenu}>
+    <div
+      className="screen relative"
+      data-player="blob"
+      onContextMenu={blockMenu}
+    >
       {phase === "missing" ? (
         <Empty message="영상 자리" />
       ) : (
@@ -133,14 +154,20 @@ function VideoShell({
 
   if (missing) {
     return (
-      <div className="screen" data-player={player}>
+      <div
+        className="screen"
+        data-player={player}
+      >
         <Empty message="영상 자리" />
       </div>
     );
   }
 
   return (
-    <div className="screen" data-player={player}>
+    <div
+      className="screen"
+      data-player={player}
+    >
       {children({
         className: "aspect-video w-full bg-black",
         poster,
