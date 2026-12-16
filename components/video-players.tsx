@@ -1,5 +1,6 @@
 "use client";
 
+import { createFile, MP4BoxBuffer, type Movie } from "mp4box";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 type PlayerProps = {
@@ -61,17 +62,30 @@ export function BlobPlayer({ src, poster, available }: PlayerProps) {
     const video = videoRef.current;
 
     const controller = new AbortController();
+    const mediaSource = new MediaSource();
     let objectUrl = "";
     let stopped = false;
 
+    const restart = () => {
+      if (stopped) return;
+      video.currentTime = 0;
+      void video.play().catch(() => {});
+    };
+
+    video.addEventListener("ended", restart);
+    objectUrl = attachMediaSource(video, mediaSource);
+
     async function load() {
       try {
+        await waitForSourceOpen(mediaSource, controller.signal);
         const response = await fetch(src, { signal: controller.signal });
         if (!response.ok) throw new Error("missing");
-        const blob = await response.blob();
+        const bytes = await response.arrayBuffer();
         if (stopped) return;
-        objectUrl = URL.createObjectURL(blob);
-        video.src = objectUrl;
+        await bufferFilm(mediaSource, bytes, () => stopped, () => {
+          if (!stopped) setPhase("missing");
+        });
+        if (stopped) return;
         setPhase("ready");
         try {
           await video.play();
@@ -90,6 +104,9 @@ export function BlobPlayer({ src, poster, available }: PlayerProps) {
     return () => {
       stopped = true;
       controller.abort();
+      video.removeEventListener("ended", restart);
+      video.srcObject = null;
+      video.removeAttribute("src");
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [available, src]);
@@ -182,6 +199,197 @@ function VideoShell({
       })}
     </div>
   );
+}
+
+function attachMediaSource(video: HTMLVideoElement, mediaSource: MediaSource) {
+  video.removeAttribute("src");
+  try {
+    video.srcObject = mediaSource;
+  } catch {
+    video.srcObject = null;
+  }
+  if (video.srcObject === mediaSource) return "";
+
+  const objectUrl = URL.createObjectURL(mediaSource);
+  video.src = objectUrl;
+  return objectUrl;
+}
+
+function waitForSourceOpen(mediaSource: MediaSource, signal: AbortSignal) {
+  if (mediaSource.readyState === "open") return Promise.resolve();
+
+  return new Promise<void>((resolve, reject) => {
+    const finish = (callback: () => void) => {
+      mediaSource.removeEventListener("sourceopen", open);
+      signal.removeEventListener("abort", abort);
+      callback();
+    };
+    const open = () => finish(resolve);
+    const abort = () =>
+      finish(() => reject(new DOMException("aborted", "AbortError")));
+
+    mediaSource.addEventListener("sourceopen", open);
+    signal.addEventListener("abort", abort);
+  });
+}
+
+function bufferFilm(
+  mediaSource: MediaSource,
+  bytes: ArrayBuffer,
+  stopped: () => boolean,
+  onFail: () => void,
+) {
+  return new Promise<void>((resolve, reject) => {
+    const file = createFile(true);
+    let settled = false;
+    let parsed = false;
+
+    const fail = (error: unknown) => {
+      if (stopped()) return;
+      onFail();
+      if (settled) return;
+      settled = true;
+      reject(error instanceof Error ? error : new Error("missing"));
+    };
+
+    file.onError = () => fail(new Error("missing"));
+    file.onReady = (info) => {
+      try {
+        const mime = mediaMime(info);
+        if (!mime || !MediaSource.isTypeSupported(mime)) {
+          fail(new Error("missing"));
+          return;
+        }
+
+        const sourceBuffer = mediaSource.addSourceBuffer(mime);
+        const tracks = info.tracks.filter(
+          (track) => track.type === "video" || track.type === "audio",
+        );
+        let remaining = tracks.length;
+        const appender = createAppender(sourceBuffer, mediaSource, stopped, fail);
+
+        file.onSegment = (_id, _user, buffer, _next, last) => {
+          appender.push(buffer);
+          if (!last) return;
+          remaining -= 1;
+          if (remaining === 0) appender.finish();
+        };
+
+        for (const track of tracks) {
+          file.setSegmentOptions(track.id, sourceBuffer, { nbSamples: 1000 });
+        }
+
+        appender.push(file.initializeSegmentation().buffer);
+        file.start();
+        parsed = true;
+      } catch (error) {
+        fail(error);
+      }
+    };
+
+    try {
+      file.appendBuffer(MP4BoxBuffer.fromArrayBuffer(bytes, 0));
+      file.flush();
+      if (!parsed) {
+        fail(new Error("missing"));
+        return;
+      }
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    } catch (error) {
+      fail(error);
+    }
+  });
+}
+
+function mediaMime(info: Movie) {
+  const codecs = info.tracks
+    .filter((track) => track.type === "video" || track.type === "audio")
+    .map((track) => track.codec)
+    .filter(Boolean);
+  if (codecs.length === 0) return "";
+  return `video/mp4; codecs="${codecs.join(",")}"`;
+}
+
+function createAppender(
+  sourceBuffer: SourceBuffer,
+  mediaSource: MediaSource,
+  stopped: () => boolean,
+  onFail: (error: unknown) => void,
+) {
+  let tail = Promise.resolve();
+  let pending = 0;
+  let complete = false;
+
+  const endStream = () => {
+    if (stopped() || mediaSource.readyState !== "open" || sourceBuffer.updating) {
+      return;
+    }
+    try {
+      mediaSource.endOfStream();
+    } catch {
+      // 이미 닫힌 버퍼는 반복 재생에 영향을 주지 않습니다.
+    }
+  };
+
+  return {
+    push(buffer: ArrayBuffer) {
+      if (stopped()) return;
+      const chunk = buffer.slice(0);
+      pending += 1;
+      tail = tail
+        .then(() => appendChunk(sourceBuffer, mediaSource, chunk, stopped))
+        .then(() => {
+          pending -= 1;
+          if (complete && pending === 0) endStream();
+        })
+        .catch((error: unknown) => {
+          pending -= 1;
+          onFail(error);
+        });
+    },
+    finish() {
+      complete = true;
+      if (pending === 0) endStream();
+    },
+  };
+}
+
+function appendChunk(
+  sourceBuffer: SourceBuffer,
+  mediaSource: MediaSource,
+  chunk: ArrayBuffer,
+  stopped: () => boolean,
+) {
+  return new Promise<void>((resolve, reject) => {
+    if (stopped() || mediaSource.readyState !== "open") {
+      resolve();
+      return;
+    }
+
+    const done = () => {
+      sourceBuffer.removeEventListener("updateend", done);
+      sourceBuffer.removeEventListener("error", fail);
+      resolve();
+    };
+    const fail = () => {
+      sourceBuffer.removeEventListener("updateend", done);
+      sourceBuffer.removeEventListener("error", fail);
+      reject(new Error("append"));
+    };
+
+    sourceBuffer.addEventListener("updateend", done);
+    sourceBuffer.addEventListener("error", fail);
+    try {
+      sourceBuffer.appendBuffer(chunk);
+    } catch (error) {
+      sourceBuffer.removeEventListener("updateend", done);
+      sourceBuffer.removeEventListener("error", fail);
+      reject(error);
+    }
+  });
 }
 
 function blockMenu(event: { preventDefault: () => void }) {
