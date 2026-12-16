@@ -140,15 +140,8 @@ export default function Home() {
       </section>
 
       <footer className="border-t border-line">
-        <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-3 px-5 py-8 text-sm text-muted md:flex-row md:items-center md:justify-between md:px-8">
-          <p>
-            {project.title}
-            <span className="mx-2 text-white/20">/</span>
-            {project.location}
-            <span className="mx-2 text-white/20">/</span>
-            {project.year}
-          </p>
-          <p className="font-mono text-xs">public/media/demo.mp4</p>
+        <div className="mx-auto w-full max-w-[1400px] px-5 py-8 text-sm text-muted md:px-8">
+          <p>ⓒ HAEAHN Architecture</p>
         </div>
       </footer>
     </div>
